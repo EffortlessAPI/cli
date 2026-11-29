@@ -12,6 +12,7 @@ public enum TranspileRetryKind
     ConnectionResetOrUnreachable,
     SslException,
     GatewayStatus,
+    GatewayTimeout,
     BadRequestSslBody,
 }
 
@@ -106,9 +107,26 @@ public sealed class RetryPolicy
         string toolLabel,
         int retryAttempt)
     {
+        // A 504 is not a tool that is not ready: the gateway handed the job to
+        // the tool and stopped waiting for its answer, while the cook may still
+        // be running. Sending the job again stacks a second copy on the same
+        // replica and makes both slower (rulebook-to-xlsx, 2026-11-29), so the
+        // step fails and says the tool was slow.
+        if (statusCode == HttpStatusCode.GatewayTimeout)
+        {
+            return new TranspileRetryDecision(
+                TranspileRetryKind.GatewayTimeout,
+                ShouldRetry: false,
+                ShouldAbort: true,
+                TimeSpan.Zero,
+                string.Empty,
+                ConsoleColor.Red);
+        }
+
+        // 502 and 503: the gateway reached no replica that could take the job
+        // (a cold boot), so it was never accepted and sending it again is safe.
         if (statusCode is HttpStatusCode.BadGateway
-            or HttpStatusCode.ServiceUnavailable
-            or HttpStatusCode.GatewayTimeout)
+            or HttpStatusCode.ServiceUnavailable)
         {
             return Retry(
                 TranspileRetryKind.GatewayStatus,
@@ -133,6 +151,11 @@ public sealed class RetryPolicy
 
         return NoRetry();
     }
+
+    public static string GatewayTimeoutMessage(string toolLabel, TimeSpan waited) =>
+        $"The remote transpiler '{toolLabel}' was still working when the gateway gave up after "
+        + $"{waited.TotalSeconds:0} s (504 Gateway Timeout). The tool was slow, not down. "
+        + "The job was not sent again: it may still be running there, and a second copy would only slow both.";
 
     public static string RetriesExhaustedMessage(Uri targetUrl) =>
         $"\nERROR: Failed to connect to transpiler after {MaxRetries} attempts: {targetUrl}";

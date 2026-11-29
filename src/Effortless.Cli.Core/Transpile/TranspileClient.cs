@@ -346,6 +346,7 @@ public sealed class TranspileClient : IDisposable
                && retryCount < RetryPolicy.MaxRetries)
         {
             HttpResponseMessage response;
+            var postStartedAt = _timeProvider.GetTimestamp();
             try
             {
                 response = await PostWithWaitAsync(
@@ -436,6 +437,16 @@ public sealed class TranspileClient : IDisposable
                     responseContent,
                     toolLabel,
                     retryCount + 1);
+                if (decision.Kind == TranspileRetryKind.GatewayTimeout)
+                {
+                    return FailurePayload(
+                        new Exception(
+                            RetryPolicy.GatewayTimeoutMessage(
+                                toolLabel,
+                                TimeSpan.FromMilliseconds(
+                                    ElapsedMilliseconds(postStartedAt)))));
+                }
+
                 if (decision.ShouldRetry)
                 {
                     retryCount++;

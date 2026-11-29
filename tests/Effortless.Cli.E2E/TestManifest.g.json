@@ -928,6 +928,14 @@
     "interactive": false
   },
   {
+    "id": "tx-gateway-timeout-not-resent",
+    "suite": "e2e-transpile",
+    "priority": "P1",
+    "status": "green",
+    "slow": true,
+    "interactive": false
+  },
+  {
     "id": "tx-retry-400-ssl",
     "suite": "e2e-transpile",
     "priority": "P2",

@@ -4146,12 +4146,21 @@
       },
       {
         "RetryRuleId": "gateway-status",
-        "Trigger": "HTTP 502, 503 or 504",
+        "Trigger": "HTTP 502 or 503",
         "Action": "retry",
         "DelayMs": 5000,
         "MaxAttempts": 10,
         "Message": "[cli] [{tool}] Remote transpiler not ready ({status}). Retrying... (attempt {n}/10)",
-        "Description": "Cold-boot handling for Control Plane workloads."
+        "Description": "Cold-boot handling for Control Plane workloads: the gateway reached no replica that could take the job, so it was never accepted and sending it again is safe."
+      },
+      {
+        "RetryRuleId": "gateway-timeout",
+        "Trigger": "HTTP 504",
+        "Action": "fail (never resend)",
+        "DelayMs": 0,
+        "MaxAttempts": 1,
+        "Message": "result.Exception = \"The remote transpiler '{tool}' was still working when the gateway gave up after {n} s (504 Gateway Timeout). The tool was slow, not down. The job was not sent again: it may still be running there, and a second copy would only slow both.\"",
+        "Description": "The gateway handed the job to the tool and stopped waiting for its answer; the cook may still be running. Until 2026-11-29 a 504 was retried as \"not ready\": a rulebook-to-xlsx cook ran past its workload's 120 s request limit, the CLI sent the whole job again 5 s later, and the copies piled up on the tool's one replica. A tool that answers with a TaskId is polled, never resent. Surfaces through the TRANSPILER ERROR box."
       },
       {
         "RetryRuleId": "bad-request-ssl-body",
@@ -6495,6 +6504,16 @@
         "IsGoldenForTests": true,
         "Disposition": "keep",
         "Description": ""
+      },
+      {
+        "UserMessageId": "gateway-timeout",
+        "Template": "The remote transpiler '{tool}' was still working when the gateway gave up after {n} s (504 Gateway Timeout). The tool was slow, not down. The job was not sent again: it may still be running there, and a second copy would only slow both.",
+        "Color": "red (inside the error box)",
+        "Trigger": "HTTP 504 from the tool's gateway (RetryRules gateway-timeout)",
+        "Stream": "stdout",
+        "IsGoldenForTests": true,
+        "Disposition": "keep",
+        "Description": "Says which tool, how long the gateway waited and that the tool was slow, instead of retrying it as \"not ready\"."
       },
       {
         "UserMessageId": "connection-refused-abort",
@@ -10006,6 +10025,20 @@
         "Slow": true,
         "Status": "green",
         "Description": ""
+      },
+      {
+        "TestCaseId": "tx-gateway-timeout-not-resent",
+        "Suite": "e2e-transpile",
+        "PrimaryOption": "targetUrl",
+        "Title": "a 504 Gateway Timeout is a slow tool, and its job is never sent twice",
+        "Given": "mock takes a while, then answers 504; a second request would succeed",
+        "When": "effortless echo -i in.txt",
+        "Then": "exactly one request; the step fails with \"The remote transpiler 'echo' was still working when the gateway gave up after {n} s (504 Gateway Timeout)\" and says the tool was slow and the job was not sent again; no \"not ready\" retry line and no \"Timed out waiting for cook\"; exit -1",
+        "Priority": "P1",
+        "Interactive": false,
+        "Slow": true,
+        "Status": "green",
+        "Description": "2026-11-29: a hosted rulebook-to-xlsx cook ran past its workload's 120 s request limit; the gateway answered 504 while the cook kept running, the CLI sent the whole job again 5 s later, and the copies piled up on the tool's one replica (its access log shows each 504 at 120 s upstream time followed by a resubmitted POST the CLI abandoned at its waitTimeout)."
       },
       {
         "TestCaseId": "tx-retry-400-ssl",

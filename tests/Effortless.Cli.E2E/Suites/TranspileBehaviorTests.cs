@@ -609,6 +609,47 @@ public sealed class TranspileBehaviorTests
         server.ThrowIfFaulted();
     }
 
+    [Fact(DisplayName = "tx-gateway-timeout-not-resent: a 504 is a slow tool, and its job is never sent twice")]
+    [Trait("Slow", "true")]
+    public async Task GatewayTimeoutIsNotResent()
+    {
+        // The way Control Plane's gateway answered on 2026-11-29: the job was
+        // accepted and cooked for the whole request limit, then the gateway
+        // answered 504 while the cook was still running. Sending it again only
+        // stacks a second copy on the same replica.
+        var cli = new CliUnderTest();
+        await using var server = new MockToolServer();
+        using var sandbox = CreateSandbox(cli, server);
+        sandbox.WriteFile("in.txt", "input");
+        server.Enqueue(
+            "echo",
+            ToolBehavior.Delay(
+                1_500,
+                ToolBehavior.Status(504, "upstream request timeout")),
+            ToolBehavior.Files(
+                FileSetEntry.TextFile("resent.txt", "resent", alwaysOverwrite: true)));
+
+        var result = await cli.Run(
+            ["echo", "-i", "in.txt"],
+            sandbox.ProjectPath,
+            sandbox,
+            timeoutMs: 30_000);
+
+        Assert.True(result.Failed);
+        Assert.Single(server.Requests);
+        Assert.False(File.Exists(Path.Combine(sandbox.ProjectPath, "resent.txt")));
+        Assert.Contains(
+            "The remote transpiler 'echo' was still working when the gateway gave up after ",
+            result.Combined,
+            StringComparison.Ordinal);
+        Assert.Contains("(504 Gateway Timeout)", result.Combined, StringComparison.Ordinal);
+        Assert.Contains("The tool was slow, not down", result.Combined, StringComparison.Ordinal);
+        Assert.Contains("not sent again", result.Combined, StringComparison.Ordinal);
+        Assert.DoesNotContain("not ready", result.Combined, StringComparison.Ordinal);
+        Assert.DoesNotContain("Timed out waiting for cook", result.Combined, StringComparison.Ordinal);
+        server.ThrowIfFaulted();
+    }
+
     [Fact(DisplayName = "tx-retry-400-ssl: a 400 response with an SSL body is retried before success")]
     [Trait("Slow", "true")]
     public async Task BadRequestWithSslBodyIsRetriedBeforeSuccess()
