@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>Effortless.Cli</AssemblyName>
     <RootNamespace>Effortless.Cli</RootNamespace>
-    <Version>2026.10.8.1747</Version>
+    <Version>2026.11.29.2030</Version>
   </PropertyGroup>
 
   <!-- Self-contained single-file publish: ships the runtime inside the binary so
