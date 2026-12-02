@@ -160,6 +160,14 @@
     "interactive": false
   },
   {
+    "id": "unit-transpile-broken-pipe-resent",
+    "suite": "unit-core",
+    "priority": "P1",
+    "status": "green",
+    "slow": false,
+    "interactive": false
+  },
+  {
     "id": "unit-bareword-verbs",
     "suite": "unit-core",
     "priority": "P0",

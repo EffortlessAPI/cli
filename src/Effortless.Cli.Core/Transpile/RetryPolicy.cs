@@ -79,6 +79,19 @@ public sealed class RetryPolicy
                 $"[{toolLabel}] Connection error ({socketException.SocketErrorCode}). Retrying in 6 seconds... (attempt {retryAttempt}/{MaxRetries})");
         }
 
+        // A broken pipe (EPIPE, SocketError.Shutdown) while the job is being
+        // written: the tool's side closed the connection before the whole job
+        // arrived, so it was never received and sending it again is safe. On
+        // 2026-12-02 it failed three builds and a grade in one day, each while a
+        // large rulebook was being uploaded, and each passed when run again.
+        if (socketException?.SocketErrorCode == SocketError.Shutdown)
+        {
+            return Retry(
+                TranspileRetryKind.ConnectionResetOrUnreachable,
+                ConnectionDelay,
+                $"[{toolLabel}] Connection closed while the job was being sent (broken pipe). Retrying in 6 seconds... (attempt {retryAttempt}/{MaxRetries})");
+        }
+
         if (socketException?.SocketErrorCode is SocketError.ConnectionReset
             or SocketError.NetworkUnreachable)
         {

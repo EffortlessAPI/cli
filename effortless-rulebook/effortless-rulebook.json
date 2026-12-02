@@ -4136,6 +4136,15 @@
         "Description": ""
       },
       {
+        "RetryRuleId": "broken-pipe",
+        "Trigger": "SocketError.Shutdown (EPIPE, a broken pipe) while the job is being sent",
+        "Action": "retry",
+        "DelayMs": 6000,
+        "MaxAttempts": 10,
+        "Message": "[cli] [{tool}] Connection closed while the job was being sent (broken pipe). Retrying in 6 seconds... (attempt {n}/10)",
+        "Description": "The tool's side closed the connection before the whole job arrived, so it was never received and sending it again is safe (unlike a 504, where the job was accepted). On 2026-12-02 it failed three builds and a grade in one day, each while a large rulebook (2.7 MB, 27 MB) was being uploaded, and each passed when run again."
+      },
+      {
         "RetryRuleId": "ssl-exception",
         "Trigger": "HttpRequestException with AuthenticationException inner or message contains \"SSL\"",
         "Action": "retry",
@@ -11523,6 +11532,20 @@
         "Slow": false,
         "Status": "green",
         "Description": ""
+      },
+      {
+        "TestCaseId": "unit-transpile-broken-pipe-resent",
+        "Suite": "unit-core",
+        "PrimaryOption": "waitTimeout",
+        "Title": "a job the tool stopped receiving (broken pipe) is sent again",
+        "Given": "the first send fails with HttpRequestException > IOException 'Broken pipe' > SocketException(Shutdown); the second succeeds",
+        "When": "TranspileClient.TranspileAsync",
+        "Then": "two requests, one 6 s delay, success; the retry line says the connection was closed while the job was being sent (broken pipe)",
+        "Priority": "P1",
+        "Interactive": false,
+        "Slow": false,
+        "Status": "green",
+        "Description": "2026-12-02: three builds and a grade failed by chance in one day with 'Error while copying content to a stream' / 'Broken pipe' while a large rulebook was being uploaded; each passed when run again (effortless-rulebooks finding cr-27-21)."
       },
       {
         "TestCaseId": "unit-bareword-verbs",

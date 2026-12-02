@@ -112,6 +112,47 @@ public sealed class TranspileClientTests
             delays);
     }
 
+    [Fact(DisplayName = "unit-transpile-broken-pipe-resent: a job the tool stopped receiving is sent again")]
+    public async Task BrokenPipeWhileSendingIsSentAgain()
+    {
+        // The way it failed on 2026-12-02, three times in one day, each while a
+        // large rulebook was being uploaded: the tool's side closed the
+        // connection before the whole job arrived, so it was never received and
+        // sending it again is safe. On macOS and Linux EPIPE is SocketError.Shutdown.
+        var brokenPipe = new HttpRequestException(
+            "Error while copying content to a stream.",
+            new IOException(
+                "Unable to write data to the transport connection: Broken pipe.",
+                new SocketException((int)SocketError.Shutdown)));
+        var handler = new RecordingHandler(
+            _ => throw brokenPipe,
+            _ => JsonResponse(SuccessPayload("echo")));
+        using var httpClient = new HttpClient(handler);
+        var delays = new List<TimeSpan>();
+        using var client = new TranspileClient(
+            httpClient,
+            (delay, _) =>
+            {
+                delays.Add(delay);
+                return Task.CompletedTask;
+            });
+
+        var result = await client.TranspileAsync(Invocation());
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, handler.RequestBodies.Count);
+        Assert.Equal([RetryPolicy.ConnectionDelay], delays);
+
+        var decision = new RetryPolicy().Classify(
+            brokenPipe,
+            new Uri("https://tool.example/"),
+            "echo",
+            1,
+            0);
+        Assert.True(decision.ShouldRetry);
+        Assert.Contains("broken pipe", decision.Message, StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "unit-transpile-async: pending tasks poll every three seconds")]
     public async Task PendingTasksPollEveryThreeSeconds()
     {
